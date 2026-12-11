@@ -77,7 +77,7 @@ def test_migracao_troca_cores_e_da_icone_a_cada_local(abrir):
     assert por['UPA São Benedito']['cor'] == '#8B9DFF', 'quem já tinha uma cor da paleta nova continua com ela'
     assert por['UPA Acrízio Menezes (Justinópolis)']['icone'] == 'cruz' and por['UPA São Benedito']['icone'] == 'ambulancia', 'duas UPAs, dois ícones'
     assert por['Clínica Big Doctor']['icone'] == 'estetoscopio' and por['Bolsa da residência']['icone'] == 'cifrao'
-    assert js(pg, "JSON.parse(localStorage.getItem('plantoes:v2')).v") == 4
+    assert js(pg, "JSON.parse(localStorage.getItem('plantoes:v2')).v") == js(pg, 'SCHEMA')
     assert js(pg, "typeof siglaLocal") == 'undefined', 'siglas saíram do app'
 
 

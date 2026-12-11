@@ -665,6 +665,11 @@ try{ var _t = localStorage.getItem('plantoes:tema'); if(_t) aplicarTema(_t); }ca
     <label class="f"><span>Noturno · 12h (R$)</span><input type="number" id="l-noite" inputmode="decimal" step="0.01" placeholder="0,00"></label>
   </div>
   <p class="hint">Informe quanto vale um plantão de <b>12 horas</b> aqui. O app calcula as outras durações em proporção: 24h sai pelo dobro, 6h pela metade. Dá para corrigir o valor caso a caso na hora de lançar.</p>
+  <div class="row2">
+    <label class="f"><span>Diurno · seg a sex (R$)</span><input type="number" id="l-dia-sem" inputmode="decimal" step="0.01" placeholder="igual"></label>
+    <label class="f"><span>Noturno · seg a sex (R$)</span><input type="number" id="l-noite-sem" inputmode="decimal" step="0.01" placeholder="igual"></label>
+  </div>
+  <p class="hint">Só se o local paga diferente de <b>segunda a sexta</b> (fora feriado). Aí os valores de cima valem para fim de semana e feriado, e o plantão novo já vem com o valor do dia. Em branco, vale o de cima para todos os dias.</p>
 
   <label class="f"><span>Quando este local paga</span>
     <div class="chips" id="l-pagmes">
