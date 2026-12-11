@@ -38,7 +38,7 @@ const store = {
    Guarda os erros que acontecem no aparelho (últimos 50) para você copiar e
    me enviar — hoje eu só vejo erros no meu ambiente de teste. Fica no topo
    do arquivo para capturar até erros durante a abertura do app.            */
-const APP_VERSAO = '1.33', DIAG_KEY = 'plantoes:diag';
+const APP_VERSAO = '1.34', DIAG_KEY = 'plantoes:diag';
 function registrarErro(err, onde){
   try{
     let lista = []; try{ lista = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]'); }catch(e){}
@@ -122,6 +122,34 @@ function anteriorUtil(d){ const x = new Date(d); while(!ehUtil(x)) x.setDate(x.g
 function nEsimoUtil(y, m, n){
   const d = new Date(y, m, 1); let c = 0;
   while(true){ if(ehUtil(d)){ c++; if(c === n) return new Date(d); } d.setDate(d.getDate()+1); }
+}
+// feriados nacionais (Lei 662/1949, Lei 6.802/1980, Lei 14.759/2023) + Sexta-feira Santa (móvel).
+// Carnaval e Corpus Christi são ponto facultativo e feriados municipais não estão aqui.
+const FERIADOS_FIXOS = ['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
+function pascoa(y){   // algoritmo de Meeus/Jones/Butcher (calendário gregoriano)
+  const a = y % 19, b = Math.floor(y/100), c = y % 100, d = Math.floor(b/4), e = b % 4,
+        f = Math.floor((b+8)/25), g = Math.floor((b-f+1)/3), h = (19*a+b-d-g+15) % 30,
+        i = Math.floor(c/4), k = c % 4, l = (32+2*e+2*i-h-k) % 7, m = Math.floor((a+11*h+22*l)/451),
+        mes = Math.floor((h+l-7*m+114)/31), dia = ((h+l-7*m+114) % 31) + 1;
+  return new Date(y, mes-1, dia);
+}
+function ehFeriado(ds){
+  if(!ds) return false;
+  if(FERIADOS_FIXOS.includes(ds.slice(5))) return true;
+  const sexta = pascoa(+ds.slice(0,4)); sexta.setDate(sexta.getDate() - 2);
+  return iso(sexta) === ds;
+}
+// plantão "de semana": começa de segunda a sexta e não num feriado
+const diaDeSemana = ds => { if(!ds) return false; const w = parseDate(ds).getDay(); return w !== 0 && w !== 6 && !ehFeriado(ds); };
+// local com valor próprio para segunda a sexta (o vDia/vNoite fica para fim de semana e feriado)
+const temValorSemana = l => !!(l && (+l.vDiaSem || +l.vNoiteSem));
+// valor de 12h do local para aquele turno e data
+function valor12(l, turno, ds){
+  if(!l) return 0;
+  const noite = turno === 'noturno';
+  const fds = noite ? +l.vNoite || 0 : +l.vDia || 0;
+  if(!diaDeSemana(ds)) return fds;
+  return (noite ? +l.vNoiteSem : +l.vDiaSem) || fds;
 }
 const bru = s => +s.valor || 0;
 const liq = s => (s.liquido !== undefined && s.liquido !== null && s.liquido !== '') ? (+s.liquido||0) : bru(s);
@@ -1685,7 +1713,10 @@ function renderLocais(){
       : `paga dia ${l.pagDia||10} ${PAGMES[typeof l.pagMes==='number'?l.pagMes:1]}`;
     // só mostra valores preenchidos (consultório e renda fixa não têm valor de plantão)
     const sub = l.residencia ? [l.cidade, 'Residência · sem remuneração'].filter(Boolean).join(' · ')
-      : [l.cidade, l.vDia ? `dia ${brl(l.vDia)}/12h` : '', l.vNoite ? `noite ${brl(l.vNoite)}/12h` : '', regra].filter(Boolean).join(' · ');
+      : temValorSemana(l)
+        ? [l.cidade, `seg a sex ${brl(l.vDiaSem || l.vDia)}${(l.vNoiteSem || l.vNoite) !== (l.vDiaSem || l.vDia) ? ' / ' + brl(l.vNoiteSem || l.vNoite) : ''}`,
+           `fim de semana e feriado ${brl(l.vDia)}${l.vNoite !== l.vDia ? ' / ' + brl(l.vNoite) : ''}`, regra].filter(Boolean).join(' · ')
+        : [l.cidade, l.vDia ? `dia ${brl(l.vDia)}/12h` : '', l.vNoite ? `noite ${brl(l.vNoite)}/12h` : '', regra].filter(Boolean).join(' · ');
     return `<div class="row" data-loc="${l.id}">
       <div class="loc-ic" style="--c:${l.cor}">${icoLocal(l.id, 20)}</div>
       <div class="txt"><b>${esc(l.nome)}</b><small>${esc(sub)}</small></div>
@@ -1726,6 +1757,10 @@ function renderBackupInfo(){
 /* ================= referência tributária (IRPF 2026) ================= */
 const IRPF = { isento: 5000, redutorAte: 7350 };
 const CHANGELOG = [
+  { v:'1.34', d:'Dez 2026', items:[
+    { t:'new', txt:'Valor de segunda a sexta separado do de fim de semana e feriado: cadastre em Locais e o plantão novo já vem com o valor do dia' },
+    { t:'imp', txt:'UPA Acrízio Menezes e UPA São Benedito já com os valores de semana (R$ 1.300 e R$ 1.450)' },
+  ]},
   { v:'1.33', d:'Nov 2026', items:[
     { t:'new', txt:'Agenda refeita: próximo plantão em destaque, com quanto falta, Rota e Agendar' },
     { t:'new', txt:'Calendário em quadradinhos: ícone do local, cheio = dia, contorno = noite, tracejado = residência e ✓ quando já foi pago' },
@@ -2292,6 +2327,8 @@ function janela(){
   if(base && dur && !valorTouched){
     const mult = (dur/12).toLocaleString('pt-BR',{maximumFractionDigits:2});
     t += ` · valor calculado como ${mult}× o plantão de 12h (${brl(base)})`;
+    if(temValorSemana(getLocal($('#f-local').value)))
+      t += diaDeSemana($('#f-date').value) ? ', tabela de segunda a sexta' : ', tabela de fim de semana e feriado';
   }
   $('#janela').textContent = t;
 }
@@ -2499,7 +2536,7 @@ function duracaoAtual(){
 function base12(){
   const l = getLocal($('#f-local').value);
   if(!l) return 0;
-  return (chipGet('#f-turno') === 'noturno' ? l.vNoite : l.vDia) || 0;
+  return valor12(l, chipGet('#f-turno'), $('#f-date').value || iso(new Date()));
 }
 function aplicarCategoria(){
   const cat = chipGet('#f-cat');
@@ -2722,7 +2759,10 @@ async function saveShift(){
     else{
       S.shifts.push({ id:uid(), ...base });
       const datas = datasRepeticao(base.data);
-      datas.forEach(dt => S.shifts.push({ id:uid(), ...base, data: dt, pago:false, pagoEm:'', venc:'' }));
+      // valor da tabela (não digitado): cada data repetida pega o valor do seu dia
+      const porDia = !valorTouched && categoria === 'remunerado' && temValorSemana(getLocal(localId));
+      datas.forEach(dt => S.shifts.push({ id:uid(), ...base, data: dt, pago:false, pagoEm:'', venc:'',
+        ...(porDia ? valorDoDia(base, dt) : {}) }));
       if(datas.length) toast(`${datas.length+1} lançamentos criados`);
     }
     await store.save(S);
@@ -2751,6 +2791,8 @@ function openLocal(l){
   $('#l-end').value   = l ? (l.endereco||'') : '';
   $('#l-dia').value   = l ? (l.vDia||'') : '';
   $('#l-noite').value = l ? (l.vNoite||'') : '';
+  $('#l-dia-sem').value   = l ? (l.vDiaSem||'') : '';
+  $('#l-noite-sem').value = l ? (l.vNoiteSem||'') : '';
   $('#l-pagdia').value = l ? (l.pagDia||10) : 10;
   $('#l-reten').value = l ? (l.retencao||0) : 0;
   $('#l-vpart').value  = l ? (l.vPart||'')  : '';
@@ -2774,6 +2816,7 @@ async function saveLocal(){
   const dados = {
     nome, cidade: $('#l-cidade').value.trim(), endereco: $('#l-end').value.trim(),
     cor: corSel, vDia: parseFloat($('#l-dia').value)||0, vNoite: parseFloat($('#l-noite').value)||0,
+    vDiaSem: parseFloat($('#l-dia-sem').value)||0, vNoiteSem: parseFloat($('#l-noite-sem').value)||0,
     pagIncerto: $('#l-pagincerto').classList.contains('on'),
     pagDia: Math.min(31, Math.max(1, parseInt($('#l-pagdia').value)||10)),
     pagMes: parseInt(chipGet('#l-pagmes')) || 0,
@@ -3518,7 +3561,7 @@ $('#ics-all').onclick = ()=> baixarIcs(
 );
 
 $('#f-local').onchange = ()=>{ $('#f-newlocal-wrap').classList.toggle('hidden', $('#f-local').value!=='__new'); categoriaPeloLocal(); autoValor(); atualizarVenc(); };
-$('#f-date').onchange = ()=>{ atualizarVenc(); atualizarRepHint(); conflitoOk = false; };
+$('#f-date').onchange = ()=>{ atualizarVenc(); atualizarRepHint(); conflitoOk = false; autoValor(); };
 $('#f-venc').oninput = ()=>{ vencTouched = true; $('#venc-hint').textContent = 'Data definida manualmente para este plantão.'; };
 $('#f-valor').oninput = ()=>{ valorTouched = true; autoLiquido(); };
 $('#f-liquido').oninput = ()=> liqTouched = true;
@@ -4060,6 +4103,16 @@ function locaisParaLancar(){
   const soBolsa = l => { const ss = S.shifts.filter(s => s.localId === l.id); return l.icone === 'cifrao' || (ss.length > 0 && ss.every(ehBolsa)); };
   return S.locais.filter(l => !soBolsa(l)).sort((a,b) => (uso[b.id]||0) - (uso[a.id]||0));
 }
+// valor e líquido de um plantão (modelo ou já preenchido) refeitos para outra data, pela tabela do local.
+// Só muda quando o local tem valor de segunda a sexta; nos outros casos devolve o que já estava.
+function valorDoDia(s, ds){
+  const l = getLocal(s.localId);
+  if(!temValorSemana(l) || (s.categoria || 'remunerado') !== 'remunerado' || !(+s.duracao > 0)) return { valor: bru(s), liquido: liq(s) };
+  const turno = s.turno === 'noturno' ? 'noturno' : 'diurno', dur = +s.duracao;
+  // 24h: um diurno + um noturno do mesmo dia (como a folha rápida faz)
+  const valor = Math.round((dur === 24 ? valor12(l, 'diurno', ds) + valor12(l, 'noturno', ds) : valor12(l, turno, ds) * dur / 12) * 100) / 100;
+  return { valor, liquido: Math.round(valor * (1 - (+l.retencao || 0) / 100) * 100) / 100 };
+}
 // o plantão que a folha vai lançar, com horário e valor do último igual (ou da tabela do local)
 function plantaoDaFolha(turnoK = _qs.turno){
   const l = getLocal(_qs.localId) || {}, t = TURNOS_Q[turnoK], resid = !!l.residencia;
@@ -4068,9 +4121,10 @@ function plantaoDaFolha(turnoK = _qs.turno){
     .sort((a,b) => b.data.localeCompare(a.data))[0];
   let valor = 0, liquido = 0;
   if(!resid){
-    if(ult && bru(ult)){ valor = bru(ult); liquido = liq(ult); }
+    // local com tabela de segunda a sexta: o valor vem sempre da tabela, conforme o dia
+    if(ult && bru(ult) && !temValorSemana(l)){ valor = bru(ult); liquido = liq(ult); }
     else {
-      const vd = +l.vDia || 0, vn = +l.vNoite || 0;
+      const vd = valor12(l, 'diurno', _qs.data), vn = valor12(l, 'noturno', _qs.data);
       valor = turnoK === 'h24' ? ((vd && vn) ? vd + vn : 2 * (vd || vn)) : (turno === 'noturno' ? vn : vd) * t.dur / 12;
       valor = Math.round(valor * 100) / 100;
       liquido = Math.round(valor * (1 - (+l.retencao || 0) / 100) * 100) / 100;
@@ -4116,7 +4170,7 @@ function pintarNovoRapido(){
     <div class="qs-mods">${mods.map((m, i) => `<button type="button" class="qs-mod" data-qmod="${i}" style="--c:${localCor(m.localId)}">
       <span class="qs-cap ${ehResid(m)?'t-res':m.turno==='noturno'||+m.duracao>=24?'t-noite':'t-dia'}">${icoLocal(m.localId, 16)}</span>
       <span class="qs-tx"><b>${esc(nomeCurto(m.localId))}</b><small>${+m.duracao >= 24 ? '24 horas' : m.turno==='noturno' ? 'Noturno' : 'Diurno'} · ${m.hora} → ${fimH(m.hora, m.duracao)} · ${m.duracao}h</small></span>
-      <span class="money">${ehResid(m) ? '' : brl(liq(m))}</span></button>`).join('')}</div>
+      <span class="money">${ehResid(m) ? '' : brl(valorDoDia(m, _qs.data).liquido)}</span></button>`).join('')}</div>
     <div class="qs-lbl">Ou escolha</div>` : '<div class="qs-lbl">Onde</div>'}
     <div class="qs-locs">${locaisParaLancar().map(x => `<button type="button" class="qs-av ${x.id===_qs.localId?'on':''}" data-qloc="${x.id}" style="--c:${x.cor}" aria-pressed="${x.id===_qs.localId}">
       <span>${icoLocal(x.id, 24)}</span><b>${esc(nomeCurto(x.id))}</b></button>`).join('')}</div>
@@ -4160,6 +4214,7 @@ $('#sheet-novo').addEventListener('click', e => {
       nPart:0, nPlano:0, nProc:0, vPart: +m.vPart||0, vPlano: +m.vPlano||0, vProc: +m.vProc||0,
       data: _qs.data, localId: m.localId, turno: m.turno, duracao: +m.duracao, hora: m.hora,
       valor: bru(m), liquido: liq(m), pago:false, pagoEm:'', venc:'', tipo:'meu', colega:'', contra:'', quitado:false, obs:'' };
+    Object.assign(novo, valorDoDia(m, _qs.data));
     _qs.localId = m.localId; _qs.turno = +m.duracao >= 24 ? 'h24' : m.turno === 'noturno' ? 'noturno' : 'diurno';
     lancarDaFolha(novo); return;
   }
@@ -4195,7 +4250,9 @@ function aplicarModelo(m){
   if(!preset) $('#f-durc').value = m.duracao;
   $('#f-hora').value = m.hora;
   aplicarCategoria(); categoriaPeloLocal();
-  if(!ehAmb(m)){
+  if(!ehAmb(m) && temValorSemana(getLocal(m.localId)) && (m.categoria || 'remunerado') === 'remunerado'){
+    valorTouched = false; liqTouched = false; autoValor();   // valor da tabela, conforme o dia
+  } else if(!ehAmb(m)){
     $('#f-valor').value = m.valor || ''; valorTouched = true;
     $('#f-liquido').value = liq(m) || ''; liqTouched = true;
   }
@@ -4990,7 +5047,7 @@ document.addEventListener('click', e=>{
    Os dados guardam a versão em S.v; ao abrir, só os passos que faltam rodam,
    em ordem, e uma cópia do original fica em localStorage antes de migrar.
    aplicarPadroes() completa campos ausentes e pode rodar quantas vezes for. */
-const SCHEMA = 4;
+const SCHEMA = 5;
 const MIGRACOES = {
   // 1 · bloqueios saíram da lista de plantões para S.bloqueios
   1: d => {
@@ -5039,6 +5096,21 @@ const MIGRACOES = {
     });
     return d;
   },
+  // 5 · valor de segunda a sexta (fora feriado) separado do de fim de semana e feriado.
+  //     As duas UPAs com tabela conhecida já ganham o valor de semana, se ainda estavam com o de fim de semana.
+  5: d => {
+    const sa = t => String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    const TABELA = [ { re: /acrizio menezes|justinopolis/, fds: 1350, sem: 1300 },
+                     { re: /sao benedito/,                 fds: 1600, sem: 1450 } ];
+    (d.locais||[]).forEach(l => {
+      if(l.residencia || +l.vDiaSem || +l.vNoiteSem) return;
+      const t = TABELA.find(x => x.re.test(sa(l.nome)));
+      if(!t) return;
+      if(+l.vDia === t.fds) l.vDiaSem = t.sem;
+      if(+l.vNoite === t.fds) l.vNoiteSem = t.sem;
+    });
+    return d;
+  },
 };
 function migrar(d){
   const de = +d.v || 0;
@@ -5057,6 +5129,7 @@ function aplicarPadroes(d){
     ...l,
     id:l.id, nome:l.nome, cidade:l.cidade||'', endereco:l.endereco||'',
     cor:l.cor||CORES[i%CORES.length], vDia:l.vDia||0, vNoite:l.vNoite||0,
+    vDiaSem: +l.vDiaSem || 0, vNoiteSem: +l.vNoiteSem || 0,
     pagDia: l.pagDia || 10,
     pagMes: typeof l.pagMes === 'number' ? l.pagMes : 1,
     pagIncerto: !!l.pagIncerto,
